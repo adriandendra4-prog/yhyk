@@ -1,0 +1,215 @@
+--[[ 
+YAHAYUK AUTO WALK V3 FINAL
+WITH MINIMIZE GUI
+DELTA SAFE - NO ERROR
+]]
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+-- ================= CONFIG =================
+getgenv().AutoWalk = false
+getgenv().WalkSpeed = 15
+getgenv().TurnSmooth = 0.12
+
+-- ================= SERVICES =================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+
+-- ================= CHARACTER =================
+local char, hum, hrp
+local function refreshChar()
+    char = player.Character or player.CharacterAdded:Wait()
+    hum = char:WaitForChild("Humanoid")
+    hrp = char:WaitForChild("HumanoidRootPart")
+end
+refreshChar()
+player.CharacterAdded:Connect(refreshChar)
+
+-- ================= UI =================
+local gui = Instance.new("ScreenGui")
+gui.Name = "YAHAYUK_GUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0,260,0,180)
+frame.Position = UDim2.new(0,20,0.35,0)
+frame.BackgroundColor3 = Color3.fromRGB(25,25,25)
+frame.Active = true
+frame.Draggable = true
+
+-- ================= TITLE =================
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1,0,0,30)
+title.Text = "YAHAYUK AUTO WALK V3"
+title.BackgroundColor3 = Color3.fromRGB(40,40,40)
+title.TextColor3 = Color3.new(1,1,1)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 16
+
+-- ================= MINIMIZE BUTTON =================
+local minimized = false
+local normalSize = frame.Size
+
+local minBtn = Instance.new("TextButton", frame)
+minBtn.Size = UDim2.new(0,30,0,30)
+minBtn.Position = UDim2.new(1,-30,0,0)
+minBtn.Text = "-"
+minBtn.Font = Enum.Font.SourceSansBold
+minBtn.TextSize = 20
+minBtn.TextColor3 = Color3.new(1,1,1)
+minBtn.BackgroundColor3 = Color3.fromRGB(60,60,60)
+
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+
+    if minimized then
+        normalSize = frame.Size
+        frame:TweenSize(
+            UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, 30),
+            Enum.EasingDirection.Out,
+            Enum.EasingStyle.Quad,
+            0.2,
+            true
+        )
+
+        for _,v in ipairs(frame:GetChildren()) do
+            if v ~= title and v ~= minBtn then
+                v.Visible = false
+            end
+        end
+
+        minBtn.Text = "+"
+    else
+        frame:TweenSize(
+            normalSize,
+            Enum.EasingDirection.Out,
+            Enum.EasingStyle.Quad,
+            0.2,
+            true
+        )
+
+        for _,v in ipairs(frame:GetChildren()) do
+            v.Visible = true
+        end
+
+        minBtn.Text = "-"
+    end
+end)
+
+-- ================= BUTTON HELPER =================
+local function button(text, y)
+    local b = Instance.new("TextButton", frame)
+    b.Size = UDim2.new(1,-20,0,36)
+    b.Position = UDim2.new(0,10,0,y)
+    b.BackgroundColor3 = Color3.fromRGB(50,50,50)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.SourceSansBold
+    b.TextSize = 14
+    b.Text = text
+    return b
+end
+
+-- ================= TOGGLE =================
+local toggle = button("AUTO WALK : OFF", 45)
+toggle.BackgroundColor3 = Color3.fromRGB(170,0,0)
+
+toggle.MouseButton1Click:Connect(function()
+    AutoWalk = not AutoWalk
+    toggle.Text = AutoWalk and "AUTO WALK : ON" or "AUTO WALK : OFF"
+    toggle.BackgroundColor3 = AutoWalk and Color3.fromRGB(0,170,0) or Color3.fromRGB(170,0,0)
+end)
+
+local info = Instance.new("TextLabel", frame)
+info.Size = UDim2.new(1,-20,0,30)
+info.Position = UDim2.new(0,10,0,130)
+info.BackgroundTransparency = 1
+info.Text = "MODE: CHECKPOINT AUTO"
+info.TextColor3 = Color3.new(1,1,1)
+info.Font = Enum.Font.SourceSans
+info.TextSize = 12
+
+-- ================= CHECKPOINT SCAN =================
+local Checkpoints = {}
+local CurrentIndex = 1
+
+local function scanCheckpoints()
+    Checkpoints = {}
+    for _,v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") then
+            local n = v.Name:lower()
+            if n:find("check") or n:find("checkpoint") then
+                table.insert(Checkpoints, v)
+            end
+        end
+    end
+
+    table.sort(Checkpoints, function(a,b)
+        return a.Position.Y < b.Position.Y
+    end)
+end
+
+scanCheckpoints()
+
+-- ================= GROUND CHECK =================
+local rayParams = RaycastParams.new()
+rayParams.IgnoreWater = true
+
+local function onGround()
+    rayParams.FilterDescendantsInstances = {char}
+    return workspace:Raycast(hrp.Position, Vector3.new(0,-6,0), rayParams)
+end
+
+-- ================= AUTO WALK LOOP =================
+local lastPos = Vector3.zero
+local stuckTime = 0
+
+RunService.RenderStepped:Connect(function(dt)
+    if not AutoWalk or not hum or not hrp then return end
+    if #Checkpoints == 0 then return end
+
+    hum.WalkSpeed = math.clamp(WalkSpeed, 13, 16)
+
+    local cp = Checkpoints[CurrentIndex]
+    if not cp then
+        CurrentIndex = 1
+        return
+    end
+
+    local dist = (cp.Position - hrp.Position).Magnitude
+    if dist < 6 then
+        CurrentIndex += 1
+        if CurrentIndex > #Checkpoints then
+            CurrentIndex = 1
+        end
+        return
+    end
+
+    local dir = (cp.Position - hrp.Position).Unit
+    local look = CFrame.lookAt(
+        hrp.Position,
+        hrp.Position + Vector3.new(dir.X, 0, dir.Z)
+    )
+
+    hrp.CFrame = hrp.CFrame:Lerp(look, TurnSmooth)
+
+    if onGround() then
+        hum:Move(dir, true)
+    end
+
+    -- ANTI STUCK
+    if (hrp.Position - lastPos).Magnitude < 0.05 then
+        stuckTime += dt
+        if stuckTime > 1.5 then
+            CurrentIndex += 1
+            stuckTime = 0
+        end
+    else
+        stuckTime = 0
+    end
+
+    lastPos = hrp.Position
+end)
